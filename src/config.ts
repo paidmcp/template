@@ -31,6 +31,11 @@ const ConfigSchema = z.object({
   // "off" disables Base payments; empty uses the mode default.
   BASE_PAYMENTS: z.enum(["on", "off"]).default("on"),
   PLASMA_FACILITATOR_URL: optionalUrl,
+  // "on" also accepts USDC on Solana (devnet in test mode, mainnet in live).
+  SOLANA_PAYMENTS: z.enum(["on", "off"]).default("off"),
+  // Empty uses the same default facilitator as Base for the mode.
+  SOLANA_FACILITATOR_URL: optionalUrl,
+  SOLANA_RPC_URL: optionalUrl,
   CDP_API_KEY_ID: optionalString,
   CDP_API_KEY_SECRET: optionalString,
   // Unset: 10 in test mode, 0 in live mode.
@@ -67,6 +72,16 @@ const BASE_DEFAULTS = isTest
       facilitatorUrl: "https://api.cdp.coinbase.com/platform/v2/x402",
     };
 
+const SOLANA_DEFAULTS = isTest
+  ? {
+      rpcUrl: "https://api.devnet.solana.com",
+      usdcMint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    }
+  : {
+      rpcUrl: "https://api.mainnet-beta.solana.com",
+      usdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    };
+
 export const config = {
   ...parsed,
   BASE_RPC_URL: parsed.BASE_RPC_URL ?? BASE_DEFAULTS.rpcUrl,
@@ -80,6 +95,13 @@ export const config = {
   PLASMA_FACILITATOR_URL:
     parsed.PLASMA_FACILITATOR_URL ??
     (isTest ? undefined : "https://x402.semanticpay.io/"),
+  // Solana is off unless SOLANA_PAYMENTS is "on".
+  SOLANA_FACILITATOR_URL:
+    parsed.SOLANA_PAYMENTS === "on"
+      ? (parsed.SOLANA_FACILITATOR_URL ?? BASE_DEFAULTS.facilitatorUrl)
+      : undefined,
+  SOLANA_RPC_URL: parsed.SOLANA_RPC_URL ?? SOLANA_DEFAULTS.rpcUrl,
+  SOLANA_USDC_MINT: SOLANA_DEFAULTS.usdcMint,
   FREE_TRIAL_CALLS: parsed.FREE_TRIAL_CALLS ?? (isTest ? 10 : 0),
 };
 
@@ -106,3 +128,8 @@ export const BASE_NETWORK: "eip155:84532" | "eip155:8453" = isTest
   ? "eip155:84532"
   : "eip155:8453";
 export const PLASMA_NETWORK = "eip155:9745" as const;
+export const SOLANA_NETWORK:
+  | "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+  | "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" = isTest
+  ? "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+  : "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";

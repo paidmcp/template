@@ -1,6 +1,7 @@
 import WalletManagerEvm from "@tetherto/wdk-wallet-evm";
 import { config } from "../config.js";
-import { getReceiverAddress } from "../wallet.js";
+import { solanaUsdcBalance } from "../solana.js";
+import { getReceiverAddress, getSolanaReceiverAddress } from "../wallet.js";
 
 function formatUnits(value: bigint, decimals = 6): string {
   const base = 10n ** BigInt(decimals);
@@ -33,3 +34,16 @@ console.log(
 console.log(
   `Plasma USDT0: ${usdt0 === null ? "(unavailable)" : formatUnits(usdt0)}`,
 );
+
+const solanaReceiver = getSolanaReceiverAddress();
+if (solanaReceiver) {
+  const balance = await solanaUsdcBalance(
+    config.SOLANA_RPC_URL,
+    solanaReceiver,
+    config.SOLANA_USDC_MINT,
+  ).catch(() => undefined);
+  console.log("Solana receiver address:", solanaReceiver);
+  console.log(
+    `Solana USDC:  ${balance === undefined ? "(unavailable)" : (balance ?? "no USDC token account yet: send any amount of USDC to the address once, or payments are refused")}`,
+  );
+}

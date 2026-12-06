@@ -7,6 +7,10 @@ import { generateMnemonic } from "bip39";
 
 const root = resolve(import.meta.dirname, "..");
 
+export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+/** The address the fake facilitator says it pays Solana network fees from. */
+export const FEE_PAYER = "2wmVCSfPxGPjrnMMn7rchp4uaeoTqN39mXFC2zhPdri9";
+
 /**
  * Minimal x402 facilitator: advertises Base Sepolia "exact", accepts every
  * payment on /verify, and counts /settle calls. Nothing touches a chain.
@@ -28,6 +32,12 @@ export class FakeFacilitator {
             JSON.stringify({
               kinds: [
                 { x402Version: 2, scheme: "exact", network: "eip155:84532" },
+                {
+                  x402Version: 2,
+                  scheme: "exact",
+                  network: SOLANA_DEVNET,
+                  extra: { feePayer: FEE_PAYER },
+                },
               ],
               extensions: [],
               signers: {},
@@ -101,14 +111,13 @@ export class TestServer {
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
-    let output = "";
-    this.child.stdout?.on("data", (d) => (output += d));
-    this.child.stderr?.on("data", (d) => (output += d));
+    this.child.stdout?.on("data", (d) => (this.output += d));
+    this.child.stderr?.on("data", (d) => (this.output += d));
     this.url = `http://127.0.0.1:${port}`;
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline) {
       if (this.child.exitCode !== null) {
-        throw new Error(`server exited early:\n${output}`);
+        throw new Error(`server exited early:\n${this.output}`);
       }
       try {
         if ((await fetch(`${this.url}/health`)).ok) return;
@@ -117,8 +126,11 @@ export class TestServer {
       }
       await new Promise((r) => setTimeout(r, 200));
     }
-    throw new Error(`server did not start:\n${output}`);
+    throw new Error(`server did not start:\n${this.output}`);
   }
+
+  /** Everything the server has printed so far. */
+  output = "";
 
   /** The SQLite file the server logs its calls to. */
   get dbPath(): string {
@@ -249,12 +261,34 @@ export class McpClient {
   }
 }
 
-/** Builds a PAYMENT-SIGNATURE header for the first requirement of a 402. */
-export function fakePayment(paymentRequired: string, nonce = "01"): string {
+/**
+ * Builds a PAYMENT-SIGNATURE header for one requirement of a 402: the first
+ * one, or the one on `network`. A Solana payment is a transaction; here it is
+ * random bytes, which the fake facilitator accepts like any other payment.
+ */
+export function fakePayment(
+  paymentRequired: string,
+  nonce = "01",
+  network?: string,
+): string {
   const required = JSON.parse(
     Buffer.from(paymentRequired, "base64").toString("utf8"),
   );
-  const accepted = required.accepts[0];
+  const accepted = network
+    ? required.accepts.find((a: { network: string }) => a.network === network)
+    : required.accepts[0];
+  if (String(accepted.network).startsWith("solana:")) {
+    return Buffer.from(
+      JSON.stringify({
+        x402Version: 2,
+        resource: required.resource,
+        accepted,
+        payload: {
+          transaction: Buffer.from(nonce.repeat(200)).toString("base64"),
+        },
+      }),
+    ).toString("base64");
+  }
   const now = Math.floor(Date.now() / 1000);
   const payload = {
     x402Version: 2,

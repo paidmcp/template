@@ -10,7 +10,13 @@ import {
   declareDiscoveryExtension,
 } from "@x402/extensions/bazaar";
 import { z } from "zod";
-import { BASE_NETWORK, PLASMA_NETWORK, config } from "./config.js";
+import { ExactSvmScheme } from "@x402/svm/exact/server";
+import {
+  BASE_NETWORK,
+  PLASMA_NETWORK,
+  SOLANA_NETWORK,
+  config,
+} from "./config.js";
 import { logCall } from "./log.js";
 import type { PaidTool } from "./tools.js";
 
@@ -19,12 +25,17 @@ function atomic(priceUsdt: number): string {
   return Math.round(priceUsdt * 1_000_000).toString();
 }
 
+/** Where payments arrive: one address on the EVM chains, one on Solana. */
+export type Receivers = { evm: string; solana?: string };
+
 /**
- * Two payment options per tool: USDC on Base and USDT0 on Plasma.
- * The asset/amount are bound explicitly so the requirement never depends on a
- * facilitator-side USD->token registry (which does not know Plasma USDT0).
+ * One payment option per enabled chain: USDC on Base, USDT0 on Plasma and
+ * USDC on Solana. The asset/amount are bound explicitly so the requirement
+ * never depends on a facilitator-side USD->token registry (which does not
+ * know Plasma USDT0).
  */
-function acceptsFor(tool: PaidTool, payTo: string): Accepts {
+function acceptsFor(tool: PaidTool, receivers: Receivers): Accepts {
+  const payTo = receivers.evm;
   const amount = atomic(tool.priceUsdt);
   const accepts: Accepts = [];
   if (config.BASE_FACILITATOR_URL) {
@@ -51,9 +62,18 @@ function acceptsFor(tool: PaidTool, payTo: string): Accepts {
       },
     });
   }
+  if (config.SOLANA_FACILITATOR_URL && receivers.solana) {
+    accepts.push({
+      scheme: "exact",
+      network: SOLANA_NETWORK,
+      payTo: receivers.solana,
+      // The facilitator's fee payer is added to `extra` by the Solana scheme.
+      price: { asset: config.SOLANA_USDC_MINT, amount, extra: {} },
+    });
+  }
   if (accepts.length === 0) {
     throw new Error(
-      "No facilitator enabled. Set BASE_FACILITATOR_URL or PLASMA_FACILITATOR_URL.",
+      "No payments enabled. Turn on Base, Plasma or Solana in the environment.",
     );
   }
   return accepts;
@@ -82,12 +102,12 @@ export function discoveryFor(
 
 export function buildRoutes(
   tools: PaidTool[],
-  payTo: string,
+  receivers: Receivers,
 ): Record<string, RouteConfig> {
   const routes: Record<string, RouteConfig> = {};
   for (const tool of tools) {
     routes[`POST /tools/${tool.name}`] = {
-      accepts: acceptsFor(tool, payTo),
+      accepts: acceptsFor(tool, receivers),
       description: tool.description,
       mimeType: "application/json",
       ...discoveryFor(tool),
@@ -119,43 +139,37 @@ function toolNameFromContext(ctx: {
 }
 
 /**
- * One resource server, both facilitators. The server routes each network to the
- * facilitator that advertises support for it (Heurist -> Base, Semantic -> Plasma).
+ * One resource server for every facilitator in use. The server routes each
+ * network to the facilitator that advertises support for it.
  * Successful settlements are logged here so the SQLite row carries the tx hash and payer.
  */
 export function buildResourceServer(tools: PaidTool[]): x402ResourceServer {
-  const facilitators: HTTPFacilitatorClient[] = [];
-  if (config.BASE_FACILITATOR_URL) {
-    if (config.BASE_FACILITATOR_URL.includes("api.cdp.coinbase.com")) {
-      if (!config.CDP_API_KEY_ID || !config.CDP_API_KEY_SECRET) {
-        throw new Error(
-          "CDP_API_KEY_ID and CDP_API_KEY_SECRET are required for Coinbase facilitator.",
-        );
-      }
-      facilitators.push(
-        new HTTPFacilitatorClient(
-          createFacilitatorConfig(
-            config.CDP_API_KEY_ID,
-            config.CDP_API_KEY_SECRET,
-          ),
-        ),
-      );
-    } else {
-      facilitators.push(
-        new HTTPFacilitatorClient({ url: config.BASE_FACILITATOR_URL }),
+  // One client per facilitator, even when two chains share it.
+  const urls = new Set(
+    [
+      config.BASE_FACILITATOR_URL,
+      config.PLASMA_FACILITATOR_URL,
+      config.SOLANA_FACILITATOR_URL,
+    ].filter((url): url is string => Boolean(url)),
+  );
+  if (urls.size === 0) {
+    throw new Error(
+      "No payments enabled. Turn on Base, Plasma or Solana in the environment.",
+    );
+  }
+  const facilitators = [...urls].map((url) => {
+    if (!url.includes("api.cdp.coinbase.com")) {
+      return new HTTPFacilitatorClient({ url });
+    }
+    if (!config.CDP_API_KEY_ID || !config.CDP_API_KEY_SECRET) {
+      throw new Error(
+        "CDP_API_KEY_ID and CDP_API_KEY_SECRET are required for Coinbase facilitator.",
       );
     }
-  }
-  if (config.PLASMA_FACILITATOR_URL) {
-    facilitators.push(
-      new HTTPFacilitatorClient({ url: config.PLASMA_FACILITATOR_URL }),
+    return new HTTPFacilitatorClient(
+      createFacilitatorConfig(config.CDP_API_KEY_ID, config.CDP_API_KEY_SECRET),
     );
-  }
-  if (facilitators.length === 0) {
-    throw new Error(
-      "No facilitator enabled. Set BASE_FACILITATOR_URL or PLASMA_FACILITATOR_URL.",
-    );
-  }
+  });
 
   const priceByTool = new Map(tools.map((t) => [t.name, t.priceUsdt]));
 
@@ -168,6 +182,9 @@ export function buildResourceServer(tools: PaidTool[]): x402ResourceServer {
   }
   if (config.PLASMA_FACILITATOR_URL) {
     server.register(PLASMA_NETWORK, new ExactEvmScheme());
+  }
+  if (config.SOLANA_FACILITATOR_URL) {
+    server.register(SOLANA_NETWORK, new ExactSvmScheme());
   }
 
   server.onAfterSettle(async (ctx) => {

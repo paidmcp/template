@@ -4,7 +4,7 @@ A forkable template for paid MCP servers: give each tool a price, and AI agents 
 
 You write the tools in one file. The template serves them as a native Streamable HTTP MCP endpoint and handles the rest:
 
-- an x402 payment check on every tool call, in USDC on Base or USDT0 on Plasma
+- an x402 payment check on every tool call, in USDC on Base or USDT0 on Plasma, and in USDC on Solana if you turn it on
 - MCP revision 2026-07-28 and the older revisions on one endpoint, with no sessions to keep
 - no charge when a tool fails, when the tool is unknown or when the input is invalid
 - free trial calls per client
@@ -35,7 +35,7 @@ Default setup is `NETWORK_MODE=test` so you can start with Base Sepolia before s
 | ---------------------------- | -------------------------------------------------------------------------------- |
 | `npm run setup`              | creates `.env`, generates `SEED_PHRASE` (never overwrites one)                   |
 | `npm run wallet:create`      | prints a new receiver seed phrase                                                |
-| `npm run wallet:info`        | shows receiver address plus Base/Plasma balances                                 |
+| `npm run wallet:info`        | shows receiver addresses and their balances                                      |
 | `npm run calls:recent`       | shows recent paid/trial calls from SQLite                                        |
 | `npm run earnings`           | shows revenue and paid calls for today, 7 days, 30 days and all time, per tool   |
 | `npm run listing`            | prints this server's entry for the PaidMCP directory, from your tools and prices |
@@ -63,6 +63,21 @@ npm run listing -- --endpoint https://your-server.example.com \
 ```
 
 It prints the JSON entry, then anything the directory would reject (a missing field, a tagline that is too long, a price above the limit). Add the entry to `directory.json` in a fork of [paidmcp/directory](https://github.com/paidmcp/directory) and open a pull request; its CI connects to your endpoint and checks every listed tool. Once listed, the command also gives you a badge for your README that shows your lowest price per call.
+
+## Solana payments
+
+Off by default. To also accept USDC on Solana (devnet in test mode, mainnet in live mode):
+
+```bash
+SOLANA_PAYMENTS="on"
+```
+
+- The receiving address is derived from `SEED_PHRASE` at `m/44'/501'/0'/0'`, the path Phantom, Solflare and Tether WDK use, so the same phrase opens the same account there. `npm run wallet:info` prints it with its USDC balance.
+- **The address must have received USDC once before it can be paid.** A payment to an address with no USDC token account is refused. The server warns about this at startup; send any amount of USDC to the address to fix it.
+- Payments go through the same facilitator as Base unless you set `SOLANA_FACILITATOR_URL`. The test default (x402.org) and the live default (Coinbase) both support Solana. The facilitator pays the network fee.
+- `npm run listing` adds `solana` to your directory entry's chains.
+
+Checked against the public test facilitator and Solana devnet: the payment request, the refusal of an invalid payment and the startup warning. A payment settled on Solana has not been tested yet, so make one test payment on devnet before you rely on it.
 
 ## Get found through the x402 Bazaar
 
@@ -128,6 +143,7 @@ Each tool has a `priceUsdt` in US dollars per call.
 - `src/config.ts` - env validation
 - `src/log.ts` - SQLite call logging
 - `src/payments.ts` - facilitator + x402 scheme wiring + Bazaar discovery data
+- `src/solana.ts` - the Solana receiving address and its USDC balance
 
 ## Environment
 

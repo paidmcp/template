@@ -53,6 +53,7 @@ const entry = draftListing({
   chains: [
     ...(config.BASE_FACILITATOR_URL ? ["base"] : []),
     ...(config.PLASMA_FACILITATOR_URL ? ["plasma"] : []),
+    ...(config.SOLANA_FACILITATOR_URL ? ["solana"] : []),
   ],
   freeTrialCalls: config.FREE_TRIAL_CALLS,
   today: new Date().toISOString().slice(0, 10),
