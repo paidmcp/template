@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { config } from "../config.js";
+import { USDC_CHAINS, config } from "../config.js";
 import { badgeMarkdown, draftListing, listingProblems } from "../listing.js";
 import { tools } from "../tools.js";
 
@@ -52,6 +52,7 @@ const entry = draftListing({
   tools,
   chains: [
     ...(config.BASE_FACILITATOR_URL ? ["base"] : []),
+    ...USDC_CHAINS.map((chain) => chain.key),
     ...(config.PLASMA_FACILITATOR_URL ? ["plasma"] : []),
     ...(config.SOLANA_FACILITATOR_URL ? ["solana"] : []),
   ],

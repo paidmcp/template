@@ -9,7 +9,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { paymentMiddleware } from "@x402/express";
 import { z } from "zod";
-import { config } from "./config.js";
+import { USDC_CHAINS, config } from "./config.js";
 import {
   getTrialCallsUsedByPayer,
   logCall,
@@ -143,12 +143,17 @@ app.listen(config.PORT, () => {
   console.log(
     `Mode: ${config.NETWORK_MODE} | free trial calls per client IP: ${config.FREE_TRIAL_CALLS}`,
   );
-  console.log(`Receiver (Base + Plasma): ${sellerAddress}`);
+  console.log(
+    `Receiver (${["Base", ...USDC_CHAINS.map((chain) => chain.name), "Plasma"].join(" + ")}): ${sellerAddress}`,
+  );
   if (solanaReceiver) {
     console.log(`Receiver (Solana): ${solanaReceiver}`);
     void warnWithoutSolanaTokenAccount(solanaReceiver);
   }
-  for (const warning of lowPriceWarnings(tools, config.BASE_FACILITATOR_URL)) {
+  for (const warning of lowPriceWarnings(
+    tools,
+    config.BASE_FACILITATOR_URL ?? config.USDC_CHAINS_FACILITATOR_URL,
+  )) {
     console.warn(`[pricing] ${warning}`);
   }
 });
@@ -314,7 +319,7 @@ function rpcError(code: number, message: string) {
  */
 function createMcpServer(): Server {
   const mcp = new Server(
-    { name: "paidmcp-template", version: "0.4.0" },
+    { name: "paidmcp-template", version: "0.5.0" },
     { capabilities: { tools: {} } },
   );
 

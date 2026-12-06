@@ -7,12 +7,20 @@ import { generateMnemonic } from "bip39";
 
 const root = resolve(import.meta.dirname, "..");
 
+/** Base, Polygon, Arbitrum and Plasma mainnet. */
+export const LIVE_EVM_NETWORKS = [
+  "eip155:8453",
+  "eip155:137",
+  "eip155:42161",
+  "eip155:9745",
+];
 export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 /** The address the fake facilitator says it pays Solana network fees from. */
 export const FEE_PAYER = "2wmVCSfPxGPjrnMMn7rchp4uaeoTqN39mXFC2zhPdri9";
 
 /**
- * Minimal x402 facilitator: advertises Base Sepolia "exact", accepts every
+ * Minimal x402 facilitator: advertises "exact" on every chain the template
+ * can use, accepts every
  * payment on /verify, and counts /settle calls. Nothing touches a chain.
  */
 export class FakeFacilitator {
@@ -32,6 +40,11 @@ export class FakeFacilitator {
             JSON.stringify({
               kinds: [
                 { x402Version: 2, scheme: "exact", network: "eip155:84532" },
+                ...LIVE_EVM_NETWORKS.map((network) => ({
+                  x402Version: 2,
+                  scheme: "exact",
+                  network,
+                })),
                 {
                   x402Version: 2,
                   scheme: "exact",

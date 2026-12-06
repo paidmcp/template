@@ -1,5 +1,5 @@
 import WalletManagerEvm from "@tetherto/wdk-wallet-evm";
-import { config } from "../config.js";
+import { USDC_CHAINS, config } from "../config.js";
 import { solanaUsdcBalance } from "../solana.js";
 import { getReceiverAddress, getSolanaReceiverAddress } from "../wallet.js";
 
@@ -34,6 +34,18 @@ console.log(
 console.log(
   `Plasma USDT0: ${usdt0 === null ? "(unavailable)" : formatUnits(usdt0)}`,
 );
+
+for (const chain of USDC_CHAINS) {
+  const account = await new WalletManagerEvm(config.SEED_PHRASE, {
+    provider: chain.rpcUrl,
+  }).getAccount();
+  const balance = await account
+    .getTokenBalance(chain.usdcAddress)
+    .catch(() => null);
+  console.log(
+    `${chain.name} USDC: ${balance === null ? "(unavailable)" : formatUnits(balance)}`,
+  );
+}
 
 const solanaReceiver = getSolanaReceiverAddress();
 if (solanaReceiver) {

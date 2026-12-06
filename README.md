@@ -4,7 +4,7 @@ A forkable template for paid MCP servers: give each tool a price, and AI agents 
 
 You write the tools in one file. The template serves them as a native Streamable HTTP MCP endpoint and handles the rest:
 
-- an x402 payment check on every tool call, in USDC on Base or USDT0 on Plasma, and in USDC on Solana if you turn it on
+- an x402 payment check on every tool call, in USDC on Base or USDT0 on Plasma, and in USDC on Solana, Polygon or Arbitrum if you turn them on
 - MCP revision 2026-07-28 and the older revisions on one endpoint, with no sessions to keep
 - no charge when a tool fails, when the tool is unknown or when the input is invalid
 - free trial calls per client
@@ -63,6 +63,22 @@ npm run listing -- --endpoint https://your-server.example.com \
 ```
 
 It prints the JSON entry, then anything the directory would reject (a missing field, a tagline that is too long, a price above the limit). Add the entry to `directory.json` in a fork of [paidmcp/directory](https://github.com/paidmcp/directory) and open a pull request; its CI connects to your endpoint and checks every listed tool. Once listed, the command also gives you a badge for your README that shows your lowest price per call.
+
+## Polygon and Arbitrum payments
+
+Off by default. To also accept USDC on Polygon, on Arbitrum, or on both:
+
+```
+POLYGON_PAYMENTS="on"
+ARBITRUM_PAYMENTS="on"
+```
+
+- They work in live mode only. The test facilitator has no test network for them, so in test mode the server leaves them out and says so at startup.
+- Payments arrive at the same address as on Base, in Circle's own USDC on each chain.
+- They go through the same facilitator as Base (`BASE_FACILITATOR_URL`, by default Coinbase's, which settles on both chains), also when `BASE_PAYMENTS` is `"off"`.
+- `npm run wallet:info` shows the balance on each chain, and `npm run listing` adds `polygon` and `arbitrum` to your directory entry's chains.
+
+Checked with a stand-in facilitator and with `paidmcp-client`, which accepts both payment requests. A payment settled on Polygon or Arbitrum has not been tested, because that needs real USDC. Make one small payment on each chain before you rely on it.
 
 ## Solana payments
 
