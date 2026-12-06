@@ -31,6 +31,17 @@ const ConfigSchema = z.object({
   // "off" disables Base payments; empty uses the mode default.
   BASE_PAYMENTS: z.enum(["on", "off"]).default("on"),
   PLASMA_FACILITATOR_URL: optionalUrl,
+  // "on" also accepts USDC on Solana (devnet in test mode, mainnet in live).
+  SOLANA_PAYMENTS: z.enum(["on", "off"]).default("off"),
+  // Empty uses the same default facilitator as Base for the mode.
+  SOLANA_FACILITATOR_URL: optionalUrl,
+  SOLANA_RPC_URL: optionalUrl,
+  // "on" also accepts USDC on Polygon or Arbitrum, in live mode only, through
+  // the same facilitator as Base.
+  POLYGON_PAYMENTS: z.enum(["on", "off"]).default("off"),
+  ARBITRUM_PAYMENTS: z.enum(["on", "off"]).default("off"),
+  POLYGON_RPC_URL: optionalUrl,
+  ARBITRUM_RPC_URL: optionalUrl,
   CDP_API_KEY_ID: optionalString,
   CDP_API_KEY_SECRET: optionalString,
   // Unset: 10 in test mode, 0 in live mode.
@@ -67,6 +78,62 @@ const BASE_DEFAULTS = isTest
       facilitatorUrl: "https://api.cdp.coinbase.com/platform/v2/x402",
     };
 
+const SOLANA_DEFAULTS = isTest
+  ? {
+      rpcUrl: "https://api.devnet.solana.com",
+      usdcMint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    }
+  : {
+      rpcUrl: "https://api.mainnet-beta.solana.com",
+      usdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    };
+
+/** A chain paid in USDC through the same facilitator as Base. */
+export type UsdcChain = {
+  /** The chain's id in the PaidMCP directory. */
+  key: "polygon" | "arbitrum";
+  name: string;
+  network: `eip155:${number}`;
+  usdcAddress: string;
+  rpcUrl: string;
+};
+
+// Circle's own USDC on each chain. Both contracts sign as "USD Coin",
+// version "2", like USDC on Base mainnet.
+const requestedUsdcChains: UsdcChain[] = [
+  ...(parsed.POLYGON_PAYMENTS === "on"
+    ? [
+        {
+          key: "polygon" as const,
+          name: "Polygon",
+          network: "eip155:137" as const,
+          usdcAddress: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+          rpcUrl:
+            parsed.POLYGON_RPC_URL ?? "https://polygon-bor-rpc.publicnode.com",
+        },
+      ]
+    : []),
+  ...(parsed.ARBITRUM_PAYMENTS === "on"
+    ? [
+        {
+          key: "arbitrum" as const,
+          name: "Arbitrum",
+          network: "eip155:42161" as const,
+          usdcAddress: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          rpcUrl: parsed.ARBITRUM_RPC_URL ?? "https://arb1.arbitrum.io/rpc",
+        },
+      ]
+    : []),
+];
+if (isTest && requestedUsdcChains.length > 0) {
+  console.warn(
+    `[config] ${requestedUsdcChains.map((chain) => chain.name).join(" and ")} payments are used in live mode only: the test facilitator has no test network for them.`,
+  );
+}
+
+/** The extra USDC chains that are on. Always empty in test mode. */
+export const USDC_CHAINS: UsdcChain[] = isTest ? [] : requestedUsdcChains;
+
 export const config = {
   ...parsed,
   BASE_RPC_URL: parsed.BASE_RPC_URL ?? BASE_DEFAULTS.rpcUrl,
@@ -80,6 +147,19 @@ export const config = {
   PLASMA_FACILITATOR_URL:
     parsed.PLASMA_FACILITATOR_URL ??
     (isTest ? undefined : "https://x402.semanticpay.io/"),
+  // Solana is off unless SOLANA_PAYMENTS is "on".
+  SOLANA_FACILITATOR_URL:
+    parsed.SOLANA_PAYMENTS === "on"
+      ? (parsed.SOLANA_FACILITATOR_URL ?? BASE_DEFAULTS.facilitatorUrl)
+      : undefined,
+  SOLANA_RPC_URL: parsed.SOLANA_RPC_URL ?? SOLANA_DEFAULTS.rpcUrl,
+  // Polygon and Arbitrum settle through Base's facilitator, also when Base
+  // payments are off.
+  USDC_CHAINS_FACILITATOR_URL:
+    !isTest && requestedUsdcChains.length > 0
+      ? (parsed.BASE_FACILITATOR_URL ?? BASE_DEFAULTS.facilitatorUrl)
+      : undefined,
+  SOLANA_USDC_MINT: SOLANA_DEFAULTS.usdcMint,
   FREE_TRIAL_CALLS: parsed.FREE_TRIAL_CALLS ?? (isTest ? 10 : 0),
 };
 
@@ -106,3 +186,8 @@ export const BASE_NETWORK: "eip155:84532" | "eip155:8453" = isTest
   ? "eip155:84532"
   : "eip155:8453";
 export const PLASMA_NETWORK = "eip155:9745" as const;
+export const SOLANA_NETWORK:
+  | "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+  | "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" = isTest
+  ? "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+  : "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";

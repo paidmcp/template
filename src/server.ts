@@ -9,7 +9,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { paymentMiddleware } from "@x402/express";
 import { z } from "zod";
-import { config } from "./config.js";
+import { USDC_CHAINS, config } from "./config.js";
 import {
   getTrialCallsUsedByPayer,
   logCall,
@@ -19,7 +19,8 @@ import {
 import { buildResourceServer, buildRoutes } from "./payments.js";
 import { lowPriceWarnings } from "./pricing.js";
 import { tools, type PaidTool } from "./tools.js";
-import { getReceiverAddress } from "./wallet.js";
+import { solanaUsdcBalance } from "./solana.js";
+import { getReceiverAddress, getSolanaReceiverAddress } from "./wallet.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -33,9 +34,10 @@ const jsonBody = express.json({ limit: "1mb", type: "application/json" });
 
 const toolByName = new Map(tools.map((tool) => [tool.name, tool]));
 const sellerAddress = await getReceiverAddress();
+const solanaReceiver = getSolanaReceiverAddress();
 const resourceServer = buildResourceServer(tools);
 const toolPaymentMiddleware = paymentMiddleware(
-  buildRoutes(tools, sellerAddress),
+  buildRoutes(tools, { evm: sellerAddress, solana: solanaReceiver }),
   resourceServer,
 );
 
@@ -141,11 +143,43 @@ app.listen(config.PORT, () => {
   console.log(
     `Mode: ${config.NETWORK_MODE} | free trial calls per client IP: ${config.FREE_TRIAL_CALLS}`,
   );
-  console.log(`Receiver (Base + Plasma): ${sellerAddress}`);
-  for (const warning of lowPriceWarnings(tools, config.BASE_FACILITATOR_URL)) {
+  console.log(
+    `Receiver (${["Base", ...USDC_CHAINS.map((chain) => chain.name), "Plasma"].join(" + ")}): ${sellerAddress}`,
+  );
+  if (solanaReceiver) {
+    console.log(`Receiver (Solana): ${solanaReceiver}`);
+    void warnWithoutSolanaTokenAccount(solanaReceiver);
+  }
+  for (const warning of lowPriceWarnings(
+    tools,
+    config.BASE_FACILITATOR_URL ?? config.USDC_CHAINS_FACILITATOR_URL,
+  )) {
     console.warn(`[pricing] ${warning}`);
   }
 });
+
+/**
+ * On Solana a payment is refused when the receiving address has no USDC
+ * token account yet. The address gets one the first time it receives USDC.
+ */
+async function warnWithoutSolanaTokenAccount(address: string): Promise<void> {
+  try {
+    const balance = await solanaUsdcBalance(
+      config.SOLANA_RPC_URL,
+      address,
+      config.SOLANA_USDC_MINT,
+    );
+    if (balance === null) {
+      console.warn(
+        `[solana] ${address} has no USDC token account yet, so payments on Solana will be refused. Send any amount of USDC to it once to create the account.`,
+      );
+    }
+  } catch (error) {
+    console.warn(
+      `[solana] could not check the USDC token account of ${address}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
 
 /**
  * Decides how a tools/call is paid for. Returns true when the call may run
@@ -285,7 +319,7 @@ function rpcError(code: number, message: string) {
  */
 function createMcpServer(): Server {
   const mcp = new Server(
-    { name: "paidmcp-template", version: "0.4.0" },
+    { name: "paidmcp-template", version: "0.5.0" },
     { capabilities: { tools: {} } },
   );
 
