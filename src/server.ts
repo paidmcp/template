@@ -18,6 +18,7 @@ import {
   reserveTrialCall,
 } from "./log.js";
 import { buildResourceServer, buildRoutes } from "./payments.js";
+import { lowPriceWarnings } from "./pricing.js";
 import { tools, type PaidTool } from "./tools.js";
 import { getReceiverAddress } from "./wallet.js";
 
@@ -173,6 +174,9 @@ app.listen(config.PORT, () => {
     `Mode: ${config.NETWORK_MODE} | free trial calls per client IP: ${config.FREE_TRIAL_CALLS}`,
   );
   console.log(`Receiver (Base + Plasma): ${sellerAddress}`);
+  for (const warning of lowPriceWarnings(tools, config.BASE_FACILITATOR_URL)) {
+    console.warn(`[pricing] ${warning}`);
+  }
 });
 
 /**
