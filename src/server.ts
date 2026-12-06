@@ -1,13 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
+import type { ReadableStream } from "node:stream/web";
 import express, { type Request, type Response } from "express";
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-  isInitializeRequest,
-} from "@modelcontextprotocol/sdk/types.js";
+  Server,
+  type Tool,
+  createMcpHandler,
+} from "@modelcontextprotocol/server";
 import { paymentMiddleware } from "@x402/express";
 import { z } from "zod";
 import { config } from "./config.js";
@@ -41,6 +40,14 @@ const toolPaymentMiddleware = paymentMiddleware(
 );
 
 /**
+ * Serves MCP revision 2026-07-28 and, statelessly, the older revisions that
+ * start with an initialize handshake. No sessions are kept either way.
+ */
+const mcpHandler = createMcpHandler(createMcpServer, {
+  onerror: (error) => console.error("MCP error:", error.message),
+});
+
+/**
  * Per-request state shared with the tool handler. It lives in server memory
  * (AsyncLocalStorage), never in request headers, so clients cannot forge it.
  */
@@ -53,13 +60,6 @@ const callContext = new AsyncLocalStorage<CallContext>();
 
 /** Payment signatures currently in use, so one payment runs one call. */
 const inFlightPayments = new Set<string>();
-
-type SessionState = {
-  transport: StreamableHTTPServerTransport;
-  server: Server;
-  lastSeen: number;
-};
-const sessions = new Map<string, SessionState>();
 
 type JsonRpcMessage = {
   jsonrpc?: string;
@@ -93,41 +93,17 @@ app.post("/mcp", jsonBody, async (req, res) => {
     }
     const message = body as JsonRpcMessage;
 
-    const sessionId = req.get("mcp-session-id");
-    let transport: StreamableHTTPServerTransport;
-    if (sessionId) {
-      const session = sessions.get(sessionId);
-      if (!session) {
-        res.status(404).json(rpcError(-32001, "Session not found"));
-        return;
-      }
-      session.lastSeen = Date.now();
-      transport = session.transport;
-    } else if (isInitializeRequest(message)) {
-      if (sessions.size >= config.MAX_SESSIONS) {
-        closeIdleSessions();
-      }
-      if (sessions.size >= config.MAX_SESSIONS) {
-        res.status(503).json(rpcError(-32000, "Server is at capacity"));
-        return;
-      }
-      transport = await createSession();
-    } else {
-      res
-        .status(400)
-        .json(rpcError(-32000, "Bad Request: missing valid MCP session"));
-      return;
-    }
-
     const ctx: CallContext = { res, trialCallId: null, paid: false };
-    if (message.method === "tools/call") {
+    const isToolCall = message.method === "tools/call";
+    if (isToolCall) {
       const proceed = await gateToolCall(req, res, message, ctx);
       if (!proceed) return;
     }
 
-    await callContext.run(ctx, () =>
-      transport.handleRequest(req, res, message),
+    const response = await callContext.run(ctx, () =>
+      mcpHandler.fetch(webRequest(req), { parsedBody: body }),
     );
+    await sendResponse(res, response, { whole: isToolCall });
   } catch (error) {
     console.error("MCP POST error:", error);
     if (!res.headersSent) {
@@ -136,23 +112,17 @@ app.post("/mcp", jsonBody, async (req, res) => {
   }
 });
 
-app.get("/mcp", async (req, res) => {
-  const session = sessions.get(req.get("mcp-session-id") ?? "");
-  if (!session) {
-    res.status(404).send("Session not found");
-    return;
+// The server keeps no sessions, so there is no stream to open or close here.
+// The MCP handler answers both with 405, as the specification asks.
+app.all("/mcp", async (req, res) => {
+  try {
+    await sendResponse(res, await mcpHandler.fetch(webRequest(req)), {
+      whole: false,
+    });
+  } catch (error) {
+    console.error(`MCP ${req.method} error:`, error);
+    if (!res.headersSent) res.status(500).end();
   }
-  session.lastSeen = Date.now();
-  await session.transport.handleRequest(req, res);
-});
-
-app.delete("/mcp", async (req, res) => {
-  const session = sessions.get(req.get("mcp-session-id") ?? "");
-  if (!session) {
-    res.status(404).send("Session not found");
-    return;
-  }
-  await session.transport.handleRequest(req, res);
 });
 
 app.get("/mcp/tools", (_req, res) => {
@@ -165,8 +135,6 @@ app.get("/mcp/tools", (_req, res) => {
     })),
   });
 });
-
-setInterval(closeIdleSessions, 60_000).unref();
 
 app.listen(config.PORT, () => {
   console.log(`PaidMCP template running on http://localhost:${config.PORT}`);
@@ -268,57 +236,71 @@ function runPaymentMiddleware(
   });
 }
 
-async function createSession(): Promise<StreamableHTTPServerTransport> {
-  const server = createMcpServer();
-  const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: () => randomUUID(),
-    onsessioninitialized: (sid) => {
-      sessions.set(sid, { transport, server, lastSeen: Date.now() });
-    },
-  });
-  transport.onclose = () => {
-    if (transport.sessionId) closeSession(transport.sessionId);
-  };
-  await server.connect(transport);
-  return transport;
-}
-
-function closeSession(sid: string): void {
-  const session = sessions.get(sid);
-  if (!session) return;
-  sessions.delete(sid);
-  void session.server.close().catch(() => undefined);
-}
-
-function closeIdleSessions(): void {
-  const cutoff = Date.now() - config.SESSION_IDLE_MINUTES * 60_000;
-  for (const [sid, session] of sessions) {
-    if (session.lastSeen < cutoff) closeSession(sid);
+/** The Express request as a web-standard one, without its body. */
+function webRequest(req: Request): globalThis.Request {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (Array.isArray(value)) value.forEach((v) => headers.append(name, v));
+    else if (value !== undefined) headers.set(name, value);
   }
+  return new globalThis.Request(
+    `${req.protocol}://${req.get("host") ?? "localhost"}${req.originalUrl}`,
+    { method: req.method, headers },
+  );
+}
+
+/**
+ * Writes the MCP handler's answer to the Express response. A tool call is
+ * sent whole, once the tool has finished: only then is it known whether a
+ * paid call failed, and that decides the status the x402 middleware reads
+ * before it settles. Anything else is passed on as it arrives.
+ */
+async function sendResponse(
+  res: Response,
+  response: globalThis.Response,
+  options: { whole: boolean },
+): Promise<void> {
+  response.headers.forEach((value, name) => res.setHeader(name, value));
+  if (!options.whole) {
+    res.status(response.status);
+    if (response.body) {
+      Readable.fromWeb(response.body as ReadableStream).pipe(res);
+    } else res.end();
+    return;
+  }
+  const body = Buffer.from(await response.arrayBuffer());
+  // A status the tool handler set (502 for a failed paid call) wins.
+  if (res.statusCode < 400) res.status(response.status);
+  res.removeHeader("content-length");
+  res.end(body);
 }
 
 function rpcError(code: number, message: string) {
   return { jsonrpc: "2.0", error: { code, message }, id: null };
 }
 
+/**
+ * One MCP server per request: the MCP handler asks for a fresh one each time
+ * and nothing is kept between requests.
+ */
 function createMcpServer(): Server {
   const mcp = new Server(
-    { name: "paidmcp-template", version: "0.3.0" },
+    { name: "paidmcp-template", version: "0.4.0" },
     { capabilities: { tools: {} } },
   );
 
-  mcp.setRequestHandler(ListToolsRequestSchema, async () => {
+  mcp.setRequestHandler("tools/list", async () => {
     return {
       tools: tools.map((tool) => ({
         name: tool.name,
         description: tool.description,
-        inputSchema: z.toJSONSchema(tool.inputSchema),
+        inputSchema: z.toJSONSchema(tool.inputSchema) as Tool["inputSchema"],
         _meta: { priceUsdt: tool.priceUsdt },
       })),
     };
   });
 
-  mcp.setRequestHandler(CallToolRequestSchema, async (request) => {
+  mcp.setRequestHandler("tools/call", async (request) => {
     const tool = toolByName.get(request.params.name);
     if (!tool) {
       return {

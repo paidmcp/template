@@ -5,6 +5,7 @@ A forkable template for paid MCP servers: give each tool a price, and AI agents 
 You write the tools in one file. The template serves them as a native Streamable HTTP MCP endpoint and handles the rest:
 
 - an x402 payment check on every tool call, in USDC on Base or USDT0 on Plasma
+- MCP revision 2026-07-28 and the older revisions on one endpoint, with no sessions to keep
 - no charge when a tool fails, when the tool is unknown or when the input is invalid
 - free trial calls per client
 - a log of every paid and trial call in SQLite
@@ -63,13 +64,39 @@ npm run listing -- --endpoint https://your-server.example.com \
 
 It prints the JSON entry, then anything the directory would reject (a missing field, a tagline that is too long, a price above the limit). Add the entry to `directory.json` in a fork of [paidmcp/directory](https://github.com/paidmcp/directory) and open a pull request; its CI connects to your endpoint and checks every listed tool. Once listed, the command also gives you a badge for your README that shows your lowest price per call.
 
+## Get found through the x402 Bazaar
+
+The [x402 Bazaar](https://docs.x402.org/extensions/bazaar) is a discovery format: a server describes its paid tools inside each payment request, and a facilitator that keeps a catalog can list them once a client has paid. Coinbase's facilitator, the live default on Base, keeps one. It is off by default. To turn it on:
+
+```bash
+BAZAAR_DISCOVERY="on"
+PUBLIC_URL="https://your-server.example.com"
+```
+
+Each payment request then names `PUBLIC_URL/mcp` as the resource and carries the tool's name, description and input schema. Things to know:
+
+- The paying client has to send the discovery data back with its payment, which x402 clients do. Whether and when a tool appears is the facilitator's decision; a settled payment does not guarantee it.
+- The data is checked in this template's tests with the extension's own validator. It has not been checked against Coinbase's live catalog.
+- It makes each payment request, and each payment, larger by the size of the tool's input schema.
+
 ## Endpoints
 
-- Native MCP endpoint: `POST/GET/DELETE /mcp`
+- Native MCP endpoint: `POST /mcp`
 - Compatibility listing endpoint: `GET /mcp/tools`
 - Health check: `GET /health`
 
 Tool authoring stays in `src/tools.ts`. The server automatically exposes those tools over MCP and enforces x402 for `tools/call`.
+
+## MCP revisions
+
+The endpoint answers two kinds of client, and the same payment check covers both:
+
+- Clients on MCP revision 2026-07-28, where every request stands alone and there is no handshake.
+- Clients on the 2025 revisions, which open with `initialize`. They are served without a session: no `Mcp-Session-Id` is issued, and one sent by a client is ignored.
+
+The server keeps nothing between requests, so a restart or a deploy does not disconnect anyone. `GET /mcp` and `DELETE /mcp` answer 405, because there is no session stream to open or close. The answer to a tool call is sent in one piece when the tool has finished, so a tool cannot stream progress.
+
+If your fork is older: `MAX_SESSIONS` and `SESSION_IDLE_MINUTES` are no longer read and can be removed from your environment.
 
 ## Payment behavior
 
@@ -100,7 +127,7 @@ Each tool has a `priceUsdt` in US dollars per call.
 - `src/server.ts` - MCP transport + per-tool x402 enforcement + trial handling
 - `src/config.ts` - env validation
 - `src/log.ts` - SQLite call logging
-- `src/payments.ts` - facilitator + x402 scheme wiring
+- `src/payments.ts` - facilitator + x402 scheme wiring + Bazaar discovery data
 
 ## Environment
 

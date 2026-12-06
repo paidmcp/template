@@ -120,6 +120,11 @@ export class TestServer {
     throw new Error(`server did not start:\n${output}`);
   }
 
+  /** The SQLite file the server logs its calls to. */
+  get dbPath(): string {
+    return join(this.dir, "test.db");
+  }
+
   async stop(): Promise<void> {
     this.child?.kill();
     rmSync(this.dir, { recursive: true, force: true });
@@ -133,27 +138,60 @@ export type RpcResponse = {
   text: string;
 };
 
+/**
+ * How a client talks to the server. "legacy" is the 2025 revisions, which
+ * open with an initialize handshake. "modern" is revision 2026-07-28, where
+ * every request stands alone and says who sent it.
+ */
+export type Era = "legacy" | "modern";
+export const ERAS: Era[] = ["legacy", "modern"];
+
+const MODERN = "2026-07-28";
+const envelope = {
+  "io.modelcontextprotocol/protocolVersion": MODERN,
+  "io.modelcontextprotocol/clientInfo": { name: "test", version: "0" },
+  "io.modelcontextprotocol/clientCapabilities": {},
+};
+
 /** Minimal MCP-over-HTTP client for the tests. */
 export class McpClient {
-  sessionId = "";
   private nextId = 1;
 
-  constructor(private url: string) {}
+  constructor(
+    private url: string,
+    private era: Era = "legacy",
+  ) {}
 
+  /**
+   * Sends one message. In the modern era a request gets what the official
+   * client adds: the revision and method headers, the tool name header and
+   * the `_meta` envelope. `headers` are applied last, so a test can send
+   * headers that disagree with the body.
+   */
   async post(
     body: unknown,
     headers: Record<string, string> = {},
     contentType = "application/json",
   ): Promise<RpcResponse> {
+    let sent = body;
+    const eraHeaders: Record<string, string> = {};
+    if (this.era === "modern" && isRequest(body)) {
+      sent = { ...body, params: { ...body.params, _meta: envelope } };
+      eraHeaders["mcp-protocol-version"] = MODERN;
+      eraHeaders["mcp-method"] = body.method;
+      if (typeof body.params?.name === "string") {
+        eraHeaders["mcp-name"] = body.params.name;
+      }
+    }
     const res = await fetch(`${this.url}/mcp`, {
       method: "POST",
       headers: {
         "content-type": contentType,
         accept: "application/json, text/event-stream",
-        ...(this.sessionId ? { "mcp-session-id": this.sessionId } : {}),
+        ...eraHeaders,
         ...headers,
       },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      body: typeof sent === "string" ? sent : JSON.stringify(sent),
     });
     const text = await res.text();
     return {
@@ -164,7 +202,19 @@ export class McpClient {
     };
   }
 
+  /** Opens the way a real client does: a handshake, or a discover call. */
   async initialize(): Promise<void> {
+    if (this.era === "modern") {
+      const res = await this.post({
+        jsonrpc: "2.0",
+        id: this.nextId++,
+        method: "server/discover",
+      });
+      if (!res.body?.result?.supportedVersions?.includes(MODERN)) {
+        throw new Error(`server/discover failed: ${res.text}`);
+      }
+      return;
+    }
     const res = await this.post({
       jsonrpc: "2.0",
       id: this.nextId++,
@@ -175,8 +225,9 @@ export class McpClient {
         clientInfo: { name: "test", version: "0" },
       },
     });
-    this.sessionId = res.headers.get("mcp-session-id") ?? "";
-    if (!this.sessionId) throw new Error(`initialize failed: ${res.text}`);
+    if (!res.body?.result?.serverInfo) {
+      throw new Error(`initialize failed: ${res.text}`);
+    }
     await this.post({ jsonrpc: "2.0", method: "notifications/initialized" });
   }
 
@@ -222,6 +273,17 @@ export function fakePayment(paymentRequired: string, nonce = "01"): string {
     },
   };
   return Buffer.from(JSON.stringify(payload)).toString("base64");
+}
+
+function isRequest(
+  body: unknown,
+): body is { method: string; params?: Record<string, unknown> } {
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    !Array.isArray(body) &&
+    typeof (body as { method?: unknown }).method === "string"
+  );
 }
 
 function parse(text: string): any {

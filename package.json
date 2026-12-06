@@ -1,6 +1,6 @@
 {
   "name": "paidmcp-template",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Forkable template for paid MCP servers with x402 and Tether WDK.",
@@ -26,11 +26,12 @@
   },
   "dependencies": {
     "@coinbase/x402": "^2.1.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/server": "^2.4.0",
     "@tetherto/wdk-wallet-evm": "^1.0.0-beta.12",
     "@x402/core": "^2.31.0",
     "@x402/evm": "^2.31.0",
     "@x402/express": "^2.31.0",
+    "@x402/extensions": "^2.31.0",
     "better-sqlite3": "^12.10.0",
     "bip39": "^3.1.0",
     "dotenv": "^17.4.2",

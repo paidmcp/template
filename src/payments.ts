@@ -5,6 +5,11 @@ import type { RouteConfig } from "@x402/core/server";
 type Accepts = RouteConfig["accepts"];
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { x402ResourceServer } from "@x402/express";
+import {
+  bazaarResourceServerExtension,
+  declareDiscoveryExtension,
+} from "@x402/extensions/bazaar";
+import { z } from "zod";
 import { BASE_NETWORK, PLASMA_NETWORK, config } from "./config.js";
 import { logCall } from "./log.js";
 import type { PaidTool } from "./tools.js";
@@ -54,6 +59,27 @@ function acceptsFor(tool: PaidTool, payTo: string): Accepts {
   return accepts;
 }
 
+/**
+ * What a catalog needs to list a tool, in the x402 Bazaar format: the MCP
+ * endpoint as the resource, and the tool's name, description and input
+ * schema. The endpoint and the tool name together identify the tool.
+ * Empty unless BAZAAR_DISCOVERY is on.
+ */
+export function discoveryFor(
+  tool: PaidTool,
+): Pick<RouteConfig, "resource" | "extensions"> {
+  if (config.BAZAAR_DISCOVERY !== "on" || !config.PUBLIC_URL) return {};
+  return {
+    resource: `${config.PUBLIC_URL.replace(/\/+$/, "")}/mcp`,
+    extensions: declareDiscoveryExtension({
+      toolName: tool.name,
+      description: tool.description,
+      transport: "streamable-http",
+      inputSchema: z.toJSONSchema(tool.inputSchema) as Record<string, unknown>,
+    }),
+  };
+}
+
 export function buildRoutes(
   tools: PaidTool[],
   payTo: string,
@@ -64,6 +90,7 @@ export function buildRoutes(
       accepts: acceptsFor(tool, payTo),
       description: tool.description,
       mimeType: "application/json",
+      ...discoveryFor(tool),
     };
   }
   return routes;
@@ -133,6 +160,9 @@ export function buildResourceServer(tools: PaidTool[]): x402ResourceServer {
   const priceByTool = new Map(tools.map((t) => [t.name, t.priceUsdt]));
 
   const server = new x402ResourceServer(facilitators);
+  if (config.BAZAAR_DISCOVERY === "on") {
+    server.registerExtension(bazaarResourceServerExtension);
+  }
   if (config.BASE_FACILITATOR_URL) {
     server.register(BASE_NETWORK, new ExactEvmScheme());
   }

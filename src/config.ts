@@ -38,8 +38,12 @@ const ConfigSchema = z.object({
   // Number of reverse proxies in front of the server (1 on Fly.io/Railway).
   // Leave 0 when clients connect directly, or X-Forwarded-For can be spoofed.
   TRUST_PROXY: z.coerce.number().int().nonnegative().default(0),
-  MAX_SESSIONS: z.coerce.number().int().positive().default(1000),
-  SESSION_IDLE_MINUTES: z.coerce.number().positive().default(30),
+  // "on" adds x402 Bazaar discovery data to every payment request, so a
+  // facilitator that keeps a catalog (Coinbase's does) can list the tools.
+  BAZAAR_DISCOVERY: z.enum(["on", "off"]).default("off"),
+  // The server's public address, like https://my-server.fly.dev. The catalog
+  // lists the tools under it, so it is required when BAZAAR_DISCOVERY is on.
+  PUBLIC_URL: optionalUrl,
   PORT: z.coerce.number().default(4021),
   ANTHROPIC_API_KEY: z.string().optional(),
   DB_PATH: z.string().default("./paidmcp.db"),
@@ -85,6 +89,11 @@ if (
 ) {
   console.warn(
     `[config] USDC_ADDRESS is not the ${isTest ? "Base Sepolia" : "Base mainnet"} USDC contract; check NETWORK_MODE.`,
+  );
+}
+if (parsed.BAZAAR_DISCOVERY === "on" && !parsed.PUBLIC_URL) {
+  throw new Error(
+    "BAZAAR_DISCOVERY is on, so PUBLIC_URL must be set to this server's public address, like https://my-server.fly.dev.",
   );
 }
 if (isTest && config.PLASMA_FACILITATOR_URL) {
