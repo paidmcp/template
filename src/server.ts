@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
 import express, { type Request, type Response } from "express";
@@ -152,8 +153,17 @@ app.get("/mcp/tools", (_req, res) => {
   });
 });
 
-app.listen(config.PORT, () => {
-  console.log(`PaidMCP template running on http://localhost:${config.PORT}`);
+// Express 5 also calls this when listening fails (for example when the port
+// is already in use), so stop with the reason instead of printing a start-up
+// message for a server that is not running.
+const server = app.listen(config.PORT, (error?: Error) => {
+  if (error) {
+    console.error(`Could not listen on port ${config.PORT}: ${error.message}`);
+    process.exit(1);
+  }
+  // PORT=0 asks the system for a free port; print the one it gave.
+  const { port } = server.address() as AddressInfo;
+  console.log(`PaidMCP template running on http://localhost:${port}`);
   console.log(
     `Mode: ${config.NETWORK_MODE} | free trial calls per client IP: ${config.FREE_TRIAL_CALLS}`,
   );

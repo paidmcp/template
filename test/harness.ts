@@ -106,7 +106,6 @@ export class TestServer {
       join(root, "test", "fixtures", "tools.ts"),
       join(this.dir, "src", "tools.ts"),
     );
-    const port = 20000 + Math.floor(Math.random() * 20000);
     this.child = spawn(
       process.execPath,
       ["--import", "tsx", join(this.dir, "src", "server.ts")],
@@ -118,7 +117,8 @@ export class TestServer {
           NETWORK_MODE: "test",
           BASE_FACILITATOR_URL: this.facilitatorUrl,
           FREE_TRIAL_CALLS: "0",
-          PORT: String(port),
+          // Let the system pick a free port; the server prints the one it got.
+          PORT: "0",
           DB_PATH: join(this.dir, "test.db"),
           ...this.env,
         },
@@ -127,12 +127,22 @@ export class TestServer {
     );
     this.child.stdout?.on("data", (d) => (this.output += d));
     this.child.stderr?.on("data", (d) => (this.output += d));
-    this.url = `http://127.0.0.1:${port}`;
+    // "close" fires once the process has exited and its output is all read.
+    const closed = new Promise<void>((r) =>
+      this.child?.once("close", () => r()),
+    );
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline) {
       if (this.child.exitCode !== null) {
+        await closed;
         throw new Error(`server exited early:\n${this.output}`);
       }
+      const port = /running on http:\/\/localhost:(\d+)/.exec(this.output)?.[1];
+      if (!port) {
+        await new Promise((r) => setTimeout(r, 200));
+        continue;
+      }
+      this.url = `http://127.0.0.1:${port}`;
       try {
         if ((await fetch(`${this.url}/health`)).ok) return;
       } catch {
