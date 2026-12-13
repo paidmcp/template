@@ -54,6 +54,7 @@ const ConfigSchema = z.object({
   BAZAAR_DISCOVERY: z.enum(["on", "off"]).default("off"),
   // The server's public address, like https://my-server.fly.dev. The catalog
   // lists the tools under it, so it is required when BAZAAR_DISCOVERY is on.
+  // When set, /.well-known/x402 also names the MCP endpoint under it.
   PUBLIC_URL: optionalUrl,
   PORT: z.coerce.number().default(4021),
   ANTHROPIC_API_KEY: z.string().optional(),

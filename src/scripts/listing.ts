@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { USDC_CHAINS, config } from "../config.js";
+import { config } from "../config.js";
 import { badgeMarkdown, draftListing, listingProblems } from "../listing.js";
+import { paymentOptions, payToByChain } from "../payments.js";
 import { tools } from "../tools.js";
+import { getReceiverAddress, getSolanaReceiverAddress } from "../wallet.js";
 
 // Prints this server's entry for the PaidMCP directory. Example:
 //   npm run listing -- --endpoint https://my-server.example.com \
@@ -35,6 +37,13 @@ const github = repository
   .match(/^https:\/\/github\.com\/.+/)?.[0];
 const author = typeof pkg.author === "string" ? pkg.author : pkg.author?.name;
 
+// The same payment options the server's 402 responses are built from, so the
+// listed wallets are the ones the server asks to be paid at.
+const receivers = {
+  evm: await getReceiverAddress(),
+  solana: getSolanaReceiverAddress(),
+};
+
 const entry = draftListing({
   fields: {
     endpoint: values.endpoint,
@@ -50,12 +59,8 @@ const entry = draftListing({
       .filter(Boolean),
   },
   tools,
-  chains: [
-    ...(config.BASE_FACILITATOR_URL ? ["base"] : []),
-    ...USDC_CHAINS.map((chain) => chain.key),
-    ...(config.PLASMA_FACILITATOR_URL ? ["plasma"] : []),
-    ...(config.SOLANA_FACILITATOR_URL ? ["solana"] : []),
-  ],
+  chains: paymentOptions(receivers).map((option) => option.chain),
+  payTo: payToByChain(receivers),
   freeTrialCalls: config.FREE_TRIAL_CALLS,
   today: new Date().toISOString().slice(0, 10),
 });
