@@ -33,7 +33,7 @@ app.set("trust proxy", config.TRUST_PROXY);
 const jsonBody = express.json({ limit: "1mb", type: "application/json" });
 
 /** What the MCP handshake and /.well-known/x402 call this server. */
-const SERVER_INFO = { name: "paidmcp-template", version: "0.5.0" };
+const SERVER_INFO = { name: "paidmcp-template", version: "0.6.0" };
 
 const toolByName = new Map(tools.map((tool) => [tool.name, tool]));
 const sellerAddress = await getReceiverAddress();
