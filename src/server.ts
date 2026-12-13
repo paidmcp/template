@@ -16,7 +16,7 @@ import {
   refundTrialCall,
   reserveTrialCall,
 } from "./log.js";
-import { buildResourceServer, buildRoutes } from "./payments.js";
+import { buildResourceServer, buildRoutes, wellKnownX402 } from "./payments.js";
 import { lowPriceWarnings } from "./pricing.js";
 import { tools, type PaidTool } from "./tools.js";
 import { solanaUsdcBalance } from "./solana.js";
@@ -32,14 +32,20 @@ app.set("trust proxy", config.TRUST_PROXY);
 // always see the same single, size-limited message.
 const jsonBody = express.json({ limit: "1mb", type: "application/json" });
 
+/** What the MCP handshake and /.well-known/x402 call this server. */
+const SERVER_INFO = { name: "paidmcp-template", version: "0.6.0" };
+
 const toolByName = new Map(tools.map((tool) => [tool.name, tool]));
 const sellerAddress = await getReceiverAddress();
 const solanaReceiver = getSolanaReceiverAddress();
+const receivers = { evm: sellerAddress, solana: solanaReceiver };
 const resourceServer = buildResourceServer(tools);
 const toolPaymentMiddleware = paymentMiddleware(
-  buildRoutes(tools, { evm: sellerAddress, solana: solanaReceiver }),
+  buildRoutes(tools, receivers),
   resourceServer,
 );
+// Built from the same payment options as every 402, so the wallets match.
+const wellKnown = wellKnownX402(SERVER_INFO.name, receivers);
 
 /**
  * Serves MCP revision 2026-07-28 and, statelessly, the older revisions that
@@ -71,6 +77,14 @@ type JsonRpcMessage = {
 
 app.get("/health", (_req, res) => {
   res.json({ ok: true });
+});
+
+// Where this server is paid on each chain. Public and free, so clients can
+// check a payment request against it before they pay.
+app.get("/.well-known/x402", (_req, res) => {
+  res.setHeader("cache-control", "public, max-age=300");
+  res.setHeader("access-control-allow-origin", "*");
+  res.json(wellKnown);
 });
 
 app.post("/mcp", jsonBody, async (req, res) => {
@@ -318,10 +332,7 @@ function rpcError(code: number, message: string) {
  * and nothing is kept between requests.
  */
 function createMcpServer(): Server {
-  const mcp = new Server(
-    { name: "paidmcp-template", version: "0.5.0" },
-    { capabilities: { tools: {} } },
-  );
+  const mcp = new Server(SERVER_INFO, { capabilities: { tools: {} } });
 
   mcp.setRequestHandler("tools/list", async () => {
     return {

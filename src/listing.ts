@@ -15,6 +15,8 @@ export type ListingEntry = {
   listingType: "live";
   trialSupported: boolean;
   chains: string[];
+  /** The wallet each chain pays, by chain id. */
+  payTo: Record<string, string>;
   tools: Array<{ name: string; description: string; priceUsdt: number }>;
   tags: string[];
   addedAt: string;
@@ -35,6 +37,11 @@ export type ListingInput = {
   }>;
   /** Directory chain ids this server accepts payment on. */
   chains: string[];
+  /**
+   * The wallet each of those chains pays, the same address the server's
+   * payment requests name.
+   */
+  payTo: Record<string, string>;
   freeTrialCalls: number;
   /** YYYY-MM-DD. */
   today: string;
@@ -91,6 +98,11 @@ export function draftListing(input: ListingInput): ListingEntry {
     listingType: "live",
     trialSupported: input.freeTrialCalls > 0,
     chains: input.chains,
+    payTo: Object.fromEntries(
+      input.chains
+        .filter((chain) => input.payTo[chain])
+        .map((chain) => [chain, input.payTo[chain]]),
+    ),
     // The directory lists paid tools only.
     tools: input.tools
       .filter((tool) => tool.priceUsdt > 0)
@@ -153,6 +165,9 @@ export function listingProblems(entry: ListingEntry): string[] {
   }
   if (entry.chains.length === 0) {
     problems.push("no payment chain is enabled on this server");
+  }
+  for (const chain of entry.chains) {
+    if (!entry.payTo[chain]) problems.push(`no payTo wallet for ${chain}`);
   }
 
   if (entry.tools.length === 0) {

@@ -64,6 +64,41 @@ npm run listing -- --endpoint https://your-server.example.com \
 
 It prints the JSON entry, then anything the directory would reject (a missing field, a tagline that is too long, a price above the limit). Add the entry to `directory.json` in a fork of [paidmcp/directory](https://github.com/paidmcp/directory) and open a pull request; its CI connects to your endpoint and checks every listed tool. Once listed, the command also gives you a badge for your README that shows your lowest price per call.
 
+The entry includes `payTo`, the wallet each chain pays, right after `chains`:
+
+```json
+"chains": ["base", "solana"],
+"payTo": {
+  "base": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+  "solana": "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk"
+},
+```
+
+The addresses come from the same code that builds the server's payment requests, so they are the wallets your 402 responses name (EVM addresses in their checksummed form). Run the command with the same `SEED_PHRASE` and chain settings as the deployed server.
+
+**paidmcp-client (from 0.9.0) refuses to pay a wallet that differs from your listing.** A changed listing is how a client tells a real wallet change from a server that was taken over. If you change `SEED_PHRASE` or move to another wallet, update the listing first: run `npm run listing` with the new settings, open a pull request that changes `payTo` in `directory.json`, and deploy the new wallet only once it is merged. If you switch before the listing changes, callers who use paidmcp-client cannot pay you.
+
+The server also publishes the same wallets at `GET /.well-known/x402`, free and without a payment, for clients that check a server that is not listed yet:
+
+```json
+{
+  "version": 1,
+  "name": "paidmcp-template",
+  "mcp": "https://your-server.example.com/mcp",
+  "resources": ["https://your-server.example.com/mcp"],
+  "accepts": [
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "payTo": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+    }
+  ]
+}
+```
+
+There is one entry in `accepts` per enabled chain, with the same network (in CAIP-2 form), token and wallet as every payment request. `mcp` and `resources` name your endpoint when `PUBLIC_URL` is set; without it they are left out and `resources` is empty. Tool prices are not part of it: they are in `GET /mcp/tools`.
+
 ## Polygon and Arbitrum payments
 
 Off by default. To also accept USDC on Polygon, on Arbitrum, or on both:
@@ -114,6 +149,7 @@ Each payment request then names `PUBLIC_URL/mcp` as the resource and carries the
 
 - Native MCP endpoint: `POST /mcp`
 - Compatibility listing endpoint: `GET /mcp/tools`
+- Payment wallets per chain: `GET /.well-known/x402`
 - Health check: `GET /health`
 
 Tool authoring stays in `src/tools.ts`. The server automatically exposes those tools over MCP and enforces x402 for `tools/call`.
@@ -158,7 +194,7 @@ Each tool has a `priceUsdt` in US dollars per call.
 - `src/server.ts` - MCP transport + per-tool x402 enforcement + trial handling
 - `src/config.ts` - env validation
 - `src/log.ts` - SQLite call logging
-- `src/payments.ts` - facilitator + x402 scheme wiring + Bazaar discovery data
+- `src/payments.ts` - facilitator + x402 scheme wiring + Bazaar discovery data + the payment options per chain, which the 402s, `/.well-known/x402` and `npm run listing` share
 - `src/solana.ts` - the Solana receiving address and its USDC balance
 
 ## Environment

@@ -15,6 +15,7 @@ export const LIVE_EVM_NETWORKS = [
   "eip155:9745",
 ];
 export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+export const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 /** The address the fake facilitator says it pays Solana network fees from. */
 export const FEE_PAYER = "2wmVCSfPxGPjrnMMn7rchp4uaeoTqN39mXFC2zhPdri9";
 
@@ -45,12 +46,12 @@ export class FakeFacilitator {
                   scheme: "exact",
                   network,
                 })),
-                {
+                ...[SOLANA_DEVNET, SOLANA_MAINNET].map((network) => ({
                   x402Version: 2,
                   scheme: "exact",
-                  network: SOLANA_DEVNET,
+                  network,
                   extra: { feePayer: FEE_PAYER },
-                },
+                })),
               ],
               extensions: [],
               signers: {},
@@ -153,6 +154,44 @@ export class TestServer {
   async stop(): Promise<void> {
     this.child?.kill();
     rmSync(this.dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Runs `npm run listing` (src/scripts/listing.ts) with the test tools and
+ * `env`, from an empty folder so no .env is read, and returns the entry it
+ * prints.
+ */
+export async function runListing(
+  env: Record<string, string>,
+): Promise<Record<string, any>> {
+  mkdirSync(join(root, "test", ".tmp"), { recursive: true });
+  const dir = mkdtempSync(join(root, "test", ".tmp", "listing-"));
+  try {
+    cpSync(join(root, "src"), join(dir, "src"), { recursive: true });
+    cpSync(
+      join(root, "test", "fixtures", "tools.ts"),
+      join(dir, "src", "tools.ts"),
+    );
+    cpSync(join(root, "package.json"), join(dir, "package.json"));
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", join(dir, "src", "scripts", "listing.ts")],
+      {
+        cwd: dir,
+        env: { PATH: process.env.PATH ?? "", NETWORK_MODE: "test", ...env },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.on("data", (d) => (stdout += d));
+    child.stderr?.on("data", (d) => (stderr += d));
+    const code = await new Promise<number | null>((r) => child.on("close", r));
+    if (code !== 0) throw new Error(`listing failed (${code}):\n${stderr}`);
+    return JSON.parse(stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 

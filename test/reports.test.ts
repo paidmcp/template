@@ -106,6 +106,8 @@ describe("the earnings report", () => {
   });
 });
 
+const EVM_WALLET = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94";
+
 describe("the directory entry", () => {
   const tools = [
     { name: "echo", description: "Echoes input", priceUsdt: 0.001 },
@@ -114,6 +116,7 @@ describe("the directory entry", () => {
   const input = {
     tools,
     chains: ["base", "plasma"],
+    payTo: { base: EVM_WALLET, plasma: EVM_WALLET },
     freeTrialCalls: 0,
     today: "2026-12-06",
   };
@@ -125,6 +128,10 @@ describe("the directory entry", () => {
     assert.equal(entry.listingType, "live");
     assert.equal(entry.trialSupported, false);
     assert.deepEqual(entry.chains, ["base", "plasma"]);
+    assert.deepEqual(entry.payTo, { base: EVM_WALLET, plasma: EVM_WALLET });
+    // payTo comes right after chains, where the directory expects it.
+    const keys = Object.keys(entry);
+    assert.equal(keys[keys.indexOf("chains") + 1], "payTo");
     assert.equal(entry.addedAt, "2026-12-06");
     assert.deepEqual(listingProblems(entry), [
       "fill in: id, name, tagline, description, author, github, endpoint, tags",
@@ -184,6 +191,18 @@ describe("the directory entry", () => {
       ).slice(1),
       ["no paid tool: set a priceUsdt above 0 in src/tools.ts"],
     );
+  });
+
+  test("lists a wallet for every chain, and only for those chains", () => {
+    const entry = draftListing({
+      ...input,
+      payTo: { base: EVM_WALLET, solana: "SoLAddress" },
+      fields: {},
+    });
+    assert.deepEqual(entry.payTo, { base: EVM_WALLET });
+    assert.deepEqual(listingProblems(entry).slice(1), [
+      "no payTo wallet for plasma",
+    ]);
   });
 
   test("makes ids and the badge", () => {
