@@ -5,6 +5,7 @@
 - `npm run dashboard` shows the call log as a page on `127.0.0.1`: earned, paid calls, paying wallets and failed calls for 7 days, 30 days or all time, earnings per day, a table per tool, the latest payments and the Coinbase fee estimate. It uses the log the server already keeps, has no script and sends nothing anywhere.
 - `PLASMA_PAYMENTS="off"` turns Plasma off in live mode, like `BASE_PAYMENTS` does for Base.
 - The server's name and version in the MCP handshake and `/.well-known/x402` come from `package.json`, so a fork that renames its package no longer calls itself `paidmcp-template`.
+- `npm run listing` asks for a real description when a tool still has a `TODO` one.
 - The startup message names only the chains that are on. It used to name Base and Plasma always.
 
 ## 0.6.0 (2026-12-13)

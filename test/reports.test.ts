@@ -193,6 +193,17 @@ describe("the directory entry", () => {
     );
   });
 
+  test("asks for a description in place of a TODO", () => {
+    const entry = draftListing({
+      ...input,
+      tools: [{ name: "new", description: "TODO: say what", priceUsdt: 1 }],
+      fields: {},
+    });
+    assert.deepEqual(listingProblems(entry).slice(1), [
+      "tool new: write its description in src/tools.ts",
+    ]);
+  });
+
   test("lists a wallet for every chain, and only for those chains", () => {
     const entry = draftListing({
       ...input,

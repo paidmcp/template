@@ -1,0 +1,56 @@
+{
+  "name": "create-paidmcp",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Create a paid MCP server: npm create paidmcp@latest asks a few questions and sets up a server that charges per tool call over x402, in test mode.",
+  "license": "MIT",
+  "author": "PaidMCP",
+  "homepage": "https://paidmcp.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/paidmcp/template.git",
+    "directory": "create"
+  },
+  "bugs": {
+    "url": "https://github.com/paidmcp/template/issues"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "x402",
+    "payments",
+    "stablecoin",
+    "usdc",
+    "create",
+    "template"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist"
+  ],
+  "bin": {
+    "create-paidmcp": "dist/cli.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test": "node --import tsx --test test/*.test.ts",
+    "check": "npm run typecheck && npm run build && npm test",
+    "prepublishOnly": "npm run check"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.9.0",
+    "tar": "^8.2.2"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.1",
+    "tsx": "^4.22.3",
+    "typescript": "^6.0.3"
+  }
+}
