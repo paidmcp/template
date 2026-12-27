@@ -116,3 +116,30 @@ describe("Polygon and Arbitrum payments in test mode", () => {
     }
   });
 });
+
+describe("PLASMA_PAYMENTS=off", () => {
+  test("leaves Plasma out of payment requests, also with a facilitator set", async () => {
+    const facilitator = new FakeFacilitator();
+    await facilitator.start();
+    const server = new TestServer(facilitator.url, {
+      NETWORK_MODE: "live",
+      PLASMA_PAYMENTS: "off",
+      PLASMA_FACILITATOR_URL: facilitator.url,
+    });
+    try {
+      await server.start();
+      const client = new McpClient(server.url);
+      await client.initialize();
+      const res = await client.callTool("echo", { message: "hi" });
+      assert.equal(res.status, 402);
+      assert.deepEqual(
+        accepts(res).map((option) => option.network),
+        ["eip155:8453"],
+      );
+      assert.match(server.output, /Receiver \(Base\): 0x/);
+    } finally {
+      await server.stop();
+      await facilitator.stop();
+    }
+  });
+});

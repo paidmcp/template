@@ -38,6 +38,7 @@ Default setup is `NETWORK_MODE=test` so you can start with Base Sepolia before s
 | `npm run wallet:info`        | shows receiver addresses and their balances                                      |
 | `npm run calls:recent`       | shows recent paid/trial calls from SQLite                                        |
 | `npm run earnings`           | shows revenue and paid calls for today, 7 days, 30 days and all time, per tool   |
+| `npm run dashboard`          | the same numbers as a page on this machine, with a chart and the latest payments |
 | `npm run listing`            | prints this server's entry for the PaidMCP directory, from your tools and prices |
 | `npm run dev`                | starts the native MCP server at `/mcp`                                           |
 | `npm run build && npm start` | runs compiled server                                                             |
@@ -51,6 +52,28 @@ npm run earnings
 ```
 
 Reads the local call log (`DB_PATH`, `./paidmcp.db` by default) and prints revenue and settled calls for today, the last 7 and 30 days and all time, then a line per tool, the number of paying addresses, free trial calls, and paid calls whose tool failed (those are never settled, so the caller was not charged). With the Coinbase facilitator it also estimates this month's settlement fees. Nothing is sent anywhere.
+
+### Dashboard
+
+```bash
+npm run dashboard
+```
+
+Opens the same log as a page at `http://localhost:4022` (`-- --port 5000` picks another port), for the last 7 days, the last 30 days or all time:
+
+- what you earned, paid calls, paying wallets, and paid calls whose tool failed
+- earnings per day (per week or month once the log covers more than three months)
+- each tool's earnings, calls, current price and failures
+- the 20 latest payments, with the payer and the transaction
+- this month's Coinbase facilitator fees, with that facilitator
+
+The page listens on `127.0.0.1`, so other machines cannot reach it. It has no script, loads nothing and only reads the log. The log does not record which chain a payment used, so the page does not show it.
+
+It reads the log on the machine it runs on. For a deployed server, copy its database file to your machine and point `DB_PATH` at the copy:
+
+```bash
+DB_PATH=./live-copy.db NETWORK_MODE=live npm run dashboard
+```
 
 ## List your server
 
@@ -203,6 +226,8 @@ See `.env.example` for all variables.
 
 - `NETWORK_MODE=test|live` picks the defaults: Base Sepolia USDC with the x402.org facilitator in test mode; Base mainnet USDC with the Coinbase CDP facilitator, plus Plasma USDT0, in live mode.
 - Leave `BASE_RPC_URL`, `USDC_ADDRESS` and `BASE_FACILITATOR_URL` empty to use those defaults.
+- `BASE_PAYMENTS="off"` and `PLASMA_PAYMENTS="off"` stop accepting payments on those chains. At least one chain must stay on.
+- The server's name and version, in the MCP handshake and `/.well-known/x402`, come from `package.json`.
 - For the live Coinbase facilitator, set `CDP_API_KEY_ID` + `CDP_API_KEY_SECRET`.
 
 ## Deployment

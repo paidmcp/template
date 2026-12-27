@@ -18,16 +18,61 @@ export type DailyCalls = {
   failedCalls: number;
 };
 
-const usd = (value: number) =>
+export const usd = (value: number) =>
   value >= 1 || value === 0 ? `$${value.toFixed(2)}` : `$${value.toFixed(4)}`;
 
 const calls = (count: number) =>
   `${count.toLocaleString("en-US")} ${count === 1 ? "call" : "calls"}`;
 
-const dayBefore = (day: string, days: number) =>
+/** The UTC day `days` days before `day`, both YYYY-MM-DD. */
+export const dayBefore = (day: string, days: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) - days * 86_400_000)
     .toISOString()
     .slice(0, 10);
+
+/** This month's settlements and what Coinbase's facilitator bills for them. */
+export type FeeEstimate = {
+  /** YYYY-MM, UTC. */
+  month: string;
+  settled: number;
+  /** Settlements past the free ones. */
+  billed: number;
+  feeUsd: number;
+};
+
+/**
+ * Estimates this month's Coinbase facilitator fees. It counts every payment
+ * in the log, on any chain, so it is an upper estimate. Undefined with
+ * another facilitator, because others set their own fees.
+ */
+export function cdpFeeEstimate(
+  rows: readonly DailyCalls[],
+  today: string,
+  baseFacilitatorUrl: string | undefined,
+): FeeEstimate | undefined {
+  if (!baseFacilitatorUrl?.includes("api.cdp.coinbase.com")) return undefined;
+  const month = today.slice(0, 7);
+  const settled = rows
+    .filter((row) => row.day.startsWith(month))
+    .reduce((total, row) => total + row.paidCalls, 0);
+  const billed = Math.max(0, settled - CDP_FREE_SETTLEMENTS_PER_MONTH);
+  return {
+    month,
+    settled,
+    billed,
+    feeUsd: billed * CDP_FEE_PER_SETTLEMENT_USD,
+  };
+}
+
+/** The estimate as one sentence, for the report and the dashboard. */
+export function feeSentence(fee: FeeEstimate): string {
+  const free = CDP_FREE_SETTLEMENTS_PER_MONTH.toLocaleString("en-US");
+  const cost =
+    fee.billed === 0
+      ? `inside the ${free} free ones`
+      : `about ${usd(fee.feeUsd)} in fees for the ${fee.billed.toLocaleString("en-US")} past the free ${free}`;
+  return `Coinbase facilitator this month (${fee.month}): ${fee.settled.toLocaleString("en-US")} settled payments, ${cost}. This counts every payment in the log, on any chain, so it is an upper estimate.`;
+}
 
 /**
  * What the server has earned, as lines to print: paid calls and revenue for
@@ -100,18 +145,8 @@ export function earningsReport(
     );
   }
 
-  if (opts.baseFacilitatorUrl?.includes("api.cdp.coinbase.com")) {
-    const month = today.slice(0, 7);
-    const settled = sum(paid.filter((row) => row.day.startsWith(month))).count;
-    const billed = Math.max(0, settled - CDP_FREE_SETTLEMENTS_PER_MONTH);
-    lines.push(
-      `Coinbase facilitator this month (${month}): ${settled.toLocaleString("en-US")} settled payments, ${
-        billed === 0
-          ? `inside the ${CDP_FREE_SETTLEMENTS_PER_MONTH.toLocaleString("en-US")} free ones`
-          : `about ${usd(billed * CDP_FEE_PER_SETTLEMENT_USD)} in fees for the ${billed.toLocaleString("en-US")} past the free ${CDP_FREE_SETTLEMENTS_PER_MONTH.toLocaleString("en-US")}`
-      }. This counts every payment in the log, on any chain, so it is an upper estimate.`,
-    );
-  }
+  const fee = cdpFeeEstimate(rows, today, opts.baseFacilitatorUrl);
+  if (fee) lines.push(feeSentence(fee));
   lines.push(
     "Revenue is each call's listed price at the time it settled, from the local call log.",
   );

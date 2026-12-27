@@ -1,6 +1,6 @@
 {
   "name": "paidmcp-template",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Forkable template for paid MCP servers with x402 and Tether WDK.",
@@ -22,6 +22,7 @@
     "wallet:info": "tsx src/scripts/wallet-info.ts",
     "calls:recent": "tsx src/scripts/calls-recent.ts",
     "earnings": "tsx src/scripts/earnings.ts",
+    "dashboard": "tsx src/scripts/dashboard.ts",
     "listing": "tsx src/scripts/listing.ts"
   },
   "dependencies": {

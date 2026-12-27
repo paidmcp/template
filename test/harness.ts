@@ -106,6 +106,7 @@ export class TestServer {
       join(root, "test", "fixtures", "tools.ts"),
       join(this.dir, "src", "tools.ts"),
     );
+    cpSync(join(root, "package.json"), join(this.dir, "package.json"));
     this.child = spawn(
       process.execPath,
       ["--import", "tsx", join(this.dir, "src", "server.ts")],
