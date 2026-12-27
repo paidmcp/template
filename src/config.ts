@@ -30,6 +30,8 @@ const ConfigSchema = z.object({
   BASE_FACILITATOR_URL: optionalUrl,
   // "off" disables Base payments; empty uses the mode default.
   BASE_PAYMENTS: z.enum(["on", "off"]).default("on"),
+  // "off" disables Plasma payments; empty uses the mode default.
+  PLASMA_PAYMENTS: z.enum(["on", "off"]).default("on"),
   PLASMA_FACILITATOR_URL: optionalUrl,
   // "on" also accepts USDC on Solana (devnet in test mode, mainnet in live).
   SOLANA_PAYMENTS: z.enum(["on", "off"]).default("off"),
@@ -146,8 +148,10 @@ export const config = {
       : (parsed.BASE_FACILITATOR_URL ?? BASE_DEFAULTS.facilitatorUrl),
   // Plasma has no testnet here: it is only enabled by default in live mode.
   PLASMA_FACILITATOR_URL:
-    parsed.PLASMA_FACILITATOR_URL ??
-    (isTest ? undefined : "https://x402.semanticpay.io/"),
+    parsed.PLASMA_PAYMENTS === "off"
+      ? undefined
+      : (parsed.PLASMA_FACILITATOR_URL ??
+        (isTest ? undefined : "https://x402.semanticpay.io/")),
   // Solana is off unless SOLANA_PAYMENTS is "on".
   SOLANA_FACILITATOR_URL:
     parsed.SOLANA_PAYMENTS === "on"

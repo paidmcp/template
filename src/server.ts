@@ -20,6 +20,7 @@ import {
 import { buildResourceServer, buildRoutes, wellKnownX402 } from "./payments.js";
 import { lowPriceWarnings } from "./pricing.js";
 import { tools, type PaidTool } from "./tools.js";
+import { SERVER_INFO } from "./server-info.js";
 import { solanaUsdcBalance } from "./solana.js";
 import { getReceiverAddress, getSolanaReceiverAddress } from "./wallet.js";
 
@@ -32,9 +33,6 @@ app.set("trust proxy", config.TRUST_PROXY);
 // undefined and is rejected below, so the payment check and the MCP transport
 // always see the same single, size-limited message.
 const jsonBody = express.json({ limit: "1mb", type: "application/json" });
-
-/** What the MCP handshake and /.well-known/x402 call this server. */
-const SERVER_INFO = { name: "paidmcp-template", version: "0.6.0" };
 
 const toolByName = new Map(tools.map((tool) => [tool.name, tool]));
 const sellerAddress = await getReceiverAddress();
@@ -167,9 +165,14 @@ const server = app.listen(config.PORT, (error?: Error) => {
   console.log(
     `Mode: ${config.NETWORK_MODE} | free trial calls per client IP: ${config.FREE_TRIAL_CALLS}`,
   );
-  console.log(
-    `Receiver (${["Base", ...USDC_CHAINS.map((chain) => chain.name), "Plasma"].join(" + ")}): ${sellerAddress}`,
-  );
+  const evmChains = [
+    ...(config.BASE_FACILITATOR_URL ? ["Base"] : []),
+    ...USDC_CHAINS.map((chain) => chain.name),
+    ...(config.PLASMA_FACILITATOR_URL ? ["Plasma"] : []),
+  ];
+  if (evmChains.length > 0) {
+    console.log(`Receiver (${evmChains.join(" + ")}): ${sellerAddress}`);
+  }
   if (solanaReceiver) {
     console.log(`Receiver (Solana): ${solanaReceiver}`);
     void warnWithoutSolanaTokenAccount(solanaReceiver);
