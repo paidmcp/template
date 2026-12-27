@@ -1,0 +1,36 @@
+name: create-paidmcp
+
+# Tests npm create paidmcp against the template in the same commit, so a
+# change to either that breaks the other fails here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: create
+    steps:
+      # The tests pack this checkout like GitHub does, with LF line endings.
+      - run: git config --global core.autocrlf false
+        working-directory: ${{ runner.temp }}
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          # Newest 22.x, so security releases apply even when the runner caches an older one.
+          check-latest: true
+          cache: npm
+          cache-dependency-path: create/package-lock.json
+      - run: npm ci
+      - run: npm run check

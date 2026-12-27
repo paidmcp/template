@@ -185,6 +185,10 @@ export function listingProblems(entry: ListingEntry): string[] {
       tool.description,
       LIMITS.toolDescriptionMaxLength,
     );
+    // What `npm create paidmcp` puts there until the seller writes one.
+    if (tool.description.startsWith("TODO")) {
+      problems.push(`tool ${tool.name}: write its description in src/tools.ts`);
+    }
     if (tool.priceUsdt > LIMITS.maxPriceUsdt) {
       problems.push(
         `tool ${tool.name}: $${tool.priceUsdt} per call (max $${LIMITS.maxPriceUsdt})`,
