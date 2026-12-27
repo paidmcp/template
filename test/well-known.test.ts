@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import {
   FakeFacilitator,
@@ -16,6 +17,10 @@ const SEED =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const EVM_ADDRESS = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94";
 const SOL_ADDRESS = "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk";
+
+const { name: packageName } = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as { name: string };
 
 type Option = { scheme: string; network: string; asset: string; payTo: string };
 
@@ -90,7 +95,7 @@ for (const { mode, networks, chains } of cases) {
       assert.equal(res.headers.get("payment-required"), null);
       const doc = await res.json();
       assert.equal(doc.version, 1);
-      assert.equal(doc.name, "paidmcp-template");
+      assert.equal(doc.name, packageName);
       // No PUBLIC_URL, so no URLs.
       assert.equal(doc.mcp, undefined);
       assert.deepEqual(doc.resources, []);
