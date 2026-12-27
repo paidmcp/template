@@ -1,6 +1,6 @@
 {
   "name": "create-paidmcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Create a paid MCP server: npm create paidmcp@latest asks a few questions and sets up a server that charges per tool call over x402, in test mode.",
   "license": "MIT",

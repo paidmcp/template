@@ -20,6 +20,8 @@ npm run format:check
 cd create && npm ci && npm run check
 ```
 
+To release it, bump the version in `create/package.json` (`npm version patch --no-git-tag-version` in `create/`) and merge: `.github/workflows/create.yml` publishes a version that is not on npm yet. It needs no npm token, because the package's [trusted publisher](https://docs.npmjs.com/trusted-publishers) setting on npmjs.com names this repository, the workflow file `create.yml` and the allowed action `npm publish`. npm drops a new setting that has not published anything within 2 days, so add it right before a release.
+
 ## PR checklist
 
 - Clear summary of what changed and why
