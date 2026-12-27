@@ -1,7 +1,8 @@
 name: create-paidmcp
 
 # Tests npm create paidmcp against the template in the same commit, so a
-# change to either that breaks the other fails here.
+# change to either that breaks the other fails here. On main, it then publishes
+# the package when create/package.json has a version that is not on npm yet.
 on:
   push:
     branches: [main]
@@ -34,3 +35,41 @@ jobs:
           cache-dependency-path: create/package-lock.json
       - run: npm ci
       - run: npm run check
+
+  publish:
+    needs: check
+    if: github.repository == 'paidmcp/template' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance
+    concurrency:
+      group: publish-create-paidmcp
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: create
+    steps:
+      - uses: actions/checkout@v7
+      - name: Look the version up on npm
+        id: npm
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if npm view "create-paidmcp@$VERSION" version >/dev/null 2>&1; then
+            echo "create-paidmcp $VERSION is already on npm; nothing to do."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v7
+        if: steps.npm.outputs.publish == 'true'
+        with:
+          # Trusted publishing needs npm 11.5.1 or newer, which comes with Node 24.
+          node-version: "24"
+          check-latest: true
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false # no shared cache in a release build
+      # No npm token: npm trusts this workflow file by name, see CONTRIBUTING.md.
+      # npm publish runs the checks again first (prepublishOnly).
+      - if: steps.npm.outputs.publish == 'true'
+        run: npm ci && npm publish
