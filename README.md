@@ -22,6 +22,14 @@ Callers can pay from Claude Desktop, Cursor or Claude Code with [paidmcp-client]
 Requires Node.js 22 or newer.
 
 ```bash
+npm create paidmcp@latest
+```
+
+It asks for a project name, chains, your first tool and its price, then sets up a server from this template's latest release, in test mode with a new receiving wallet. Start it with `npm run dev` in the new folder. For scripts and coding agents, [every question has an option](https://www.npmjs.com/package/create-paidmcp).
+
+Or fork or clone this repository, and in it:
+
+```bash
 npm install
 npm run setup
 npm run dev
